@@ -57,7 +57,7 @@
 - run json이 실행 중에도 있는가: 두 번째 spike(`wf_1bf9b841-0cd`)는 sleep이 가드에 막혀 6초 만에 끝나 확인 못 함. 구현은 둘 다 견딘다(record가 있으면 그것, 없으면 journal로 running, journal이 30분 멈추면 무활동 표시)
 - `updatedAt`은 긴 turn 중에도 움직인다(672120b5: 08:19:58 → 08:21:28, 같은 turn 안). Q17 무활동 판정 근거
 - Agent-tool 서브에이전트의 `subagents/agent-<id>.meta.json`에 `toolUseId`가 있어, 장부의 agentId와 Paseo의 `toolu_…`를 잇는다(server가 표로 돌려줌)
-- 0.7.2 장부(ticket 필드 포함)는 이 PC에 아직 없다. ticket 키 이름(`ticket`/`ticketId`/`ticket_id`)은 추측
+- 0.7.2 장부 확인(T04, `.hs-dev/runs/20261213-1853-t04-fixture.json`): `workerId`(session 행 = Paseo agent id, agent 행 = Agent 도구 agentId), `ticket: "T01"`, `doneWhen`. 패널 트리 로직을 이 실제 데이터로 돌려 3행 모두 매칭(agent 행은 meta.json `toolUseId` 경유), 오케스트레이터 노드 `3/3 pass`
 - Q6 "턴 수"는 Paseo snapshot에 없어 표시하지 않는다. 대신 provider가 주는 `sessionMetrics` 행을 펼침에 보인다
 ## workflow spike 결과 (2026-12-13, run `wf_e97759bf-504`, 에이전트 1개)
 

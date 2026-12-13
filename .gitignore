@@ -2,3 +2,5 @@ node_modules/
 /graft/
 .lavish/
 .DS_Store
+t04-fixture/
+.hs-dev/
