@@ -100,7 +100,9 @@ export function applySubagentUpdate(
       updatedAt: value.timestamp,
       toolCallId: null,
     };
-    return { ...current, [key]: { ...previous, status: "running", updatedAt: value.timestamp } };
+    // Only refresh activity: a late or replayed timeline event must not turn a
+    // finished sub-agent back into a running one. A new entry already starts running.
+    return { ...current, [key]: { ...previous, updatedAt: value.timestamp } };
   }
   return current;
 }

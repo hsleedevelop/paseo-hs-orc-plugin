@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseLedger } from "./ledger.ts";
 import { applySubagentUpdate, mergeSubagents, type ProviderSubagent } from "./subagents.ts";
-import { buildFamily, hasFamily, MAX_DONE_SHOWN, type OrcAgent, type OrcNode, rootOf, runningCount, STALE_MS } from "./tree.ts";
+import { buildFamily, hasFamily, type OrcAgent, type OrcNode, rootOf, runningCount, STALE_MS, walk } from "./tree.ts";
 import { parseRunRecord, runFromJournal } from "./workflows.ts";
 
 const NOW = Date.parse("2026-12-13T10:00:00Z");
@@ -14,6 +14,8 @@ function agent(id: string, parent?: string, extra: Partial<OrcAgent> = {}): OrcA
     title: id,
     provider: "claude",
     model: "opus",
+    mode: "auto",
+    effort: null,
     status: "idle",
     workspaceId: "w1",
     cwd: "/p",
@@ -85,22 +87,15 @@ test("three-level orchestrate shape: orchestrator → session → sub-agent", ()
   assert.equal(runningCount(root), 3, "orc, s1 and x run; s2 is the focus and idle");
 });
 
-test("more than MAX_DONE_SHOWN finished siblings fold; running ones stay", () => {
-  const agents = [agent("orc")];
+test("finished siblings are all kept in creation order; none are folded", () => {
   const subs = [
-    ...Array.from({ length: MAX_DONE_SHOWN + 1 }, (_, i) => sub(`d${i}`, "orc", { status: "completed" })),
-    sub("live", "orc"),
+    ...Array.from({ length: 7 }, (_, i) => sub(`d${i}`, "orc", { status: "completed", createdAt: iso(20 - i) })),
+    sub("live", "orc", { createdAt: iso(1) }),
   ];
-  const root = buildFamily({ focusId: "orc", agents, subagents: subs, now: NOW })!;
-  assert.deepEqual(ids(root), ["sub:orc:live"]);
-  assert.equal(root.folded.length, MAX_DONE_SHOWN + 1);
-});
-
-test("exactly MAX_DONE_SHOWN finished siblings stay visible", () => {
-  const subs = Array.from({ length: MAX_DONE_SHOWN }, (_, i) => sub(`d${i}`, "orc", { status: "completed" }));
   const root = buildFamily({ focusId: "orc", agents: [agent("orc")], subagents: subs, now: NOW })!;
-  assert.equal(root.children.length, MAX_DONE_SHOWN);
+  assert.equal(root.children.length, 8);
   assert.equal(root.folded.length, 0);
+  assert.equal(root.children.at(-1)!.id, "sub:orc:live");
 });
 
 test("a running node with no activity for 30 minutes is stale, 29 minutes is not", () => {
@@ -220,4 +215,43 @@ test("live sub-agent updates replace the timeline fallback for the same tool cal
   });
   const merged = mergeSubagents(fallback, live);
   assert.deepEqual(merged.map((s) => s.id), ["agent-9"]);
+});
+
+test("sub-agents whose parent ids form a loop stay visible at the top level", () => {
+  const subs = [sub("a", "orc", { parentSubagentId: "b" }), sub("b", "orc", { parentSubagentId: "a" }), sub("c", "orc", { parentSubagentId: "a" })];
+  const root = buildFamily({ focusId: "orc", agents: [agent("orc")], subagents: subs, now: NOW })!;
+  const ids = new Set<string>();
+  walk(root, (node) => ids.add(node.id));
+  for (const id of ["a", "b", "c"]) assert.ok(ids.has(`sub:orc:${id}`), id);
+});
+
+test("an id match is never lost to an earlier row's step-text match", () => {
+  const ledger = parseLedger("f", {
+    goal: "g",
+    rows: [
+      { n: 1, step: "join", status: "blocked", worker: "gone" },
+      { n: 2, step: "join", status: "pass", worker: "toolu_live" },
+    ],
+  })!;
+  const subs = [sub("toolu_live", "orc", { toolCallId: "toolu_live", description: "join", status: "completed" })];
+  const root = buildFamily({ focusId: "orc", agents: [agent("orc")], subagents: subs, ledgers: [ledger], now: NOW })!;
+  assert.equal(root.children[0]!.ledger?.index, 2);
+  assert.equal(root.children[0]!.state, "done");
+});
+
+test("a provider sub-agent mirroring a Workflow call is hidden when the workflow node is there", () => {
+  const run = runFromJournal("wf_5", "demo", '{"type":"started","agentId":"a","label":"x"}', NOW, NOW);
+  const subs = [sub("toolu_wf", "orc", { title: "Workflow", description: "Demo run" }), sub("toolu_x", "orc", { title: "Explore" })];
+  const withRun = buildFamily({ focusId: "orc", agents: [agent("orc")], subagents: subs, workflows: { orc: [run] }, now: NOW })!;
+  assert.deepEqual(withRun.children.map((n) => n.kind).sort(), ["subagent", "workflow"]);
+  const withoutRun = buildFamily({ focusId: "orc", agents: [agent("orc")], subagents: subs, now: NOW })!;
+  assert.equal(withoutRun.children.length, 2, "kept when no workflow data is available");
+});
+
+test("a late timeline event does not turn a finished sub-agent back into a running one", () => {
+  const done = applySubagentUpdate({}, { kind: "upsert", subagent: { id: "s", parentAgentId: "orc", status: "completed", createdAt: iso(3), updatedAt: iso(2) } });
+  const after = applySubagentUpdate(done, { kind: "timeline", parentAgentId: "orc", subagentId: "s", timestamp: iso(1) });
+  assert.equal(after["orc:s"]!.status, "completed");
+  const fresh = applySubagentUpdate({}, { kind: "timeline", parentAgentId: "orc", subagentId: "n", timestamp: iso(1) });
+  assert.equal(fresh["orc:n"]!.status, "running");
 });

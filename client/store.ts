@@ -31,6 +31,8 @@ function toOrcAgent(agent: AgentPayload): OrcAgent {
     title: agent.title,
     provider: agent.provider,
     model: agent.model,
+    mode: agent.currentModeId ?? null,
+    effort: agent.effectiveThinkingOptionId ?? agent.thinkingOptionId ?? null,
     status: agent.status,
     workspaceId: agent.workspaceId ?? null,
     cwd: agent.cwd,
@@ -73,7 +75,11 @@ export function createStore(paseo: PluginPaseoApi): OrcStore {
     for (const listener of listeners) listener();
   };
 
+  // Loads can overlap (a list event during a slow multi-page load); only the newest
+  // may write its result or its error.
+  let loadGen = 0;
   const load = async () => {
+    const gen = ++loadGen;
     const agents: OrcAgent[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -82,16 +88,17 @@ export function createStore(paseo: PluginPaseoApi): OrcStore {
       if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) break;
       cursor = result.pageInfo.nextCursor;
     }
-    set({ loaded: true, error: null, agents });
+    if (gen === loadGen) set({ loaded: true, error: null, agents });
   };
   let timer: ReturnType<typeof setTimeout> | null = null;
   const refresh = () => {
     if (timer !== null) return;
     timer = setTimeout(() => {
       timer = null;
+      const gen = loadGen + 1; // the generation this load() takes
       void load().catch((error: unknown) => {
         console.error("[hs-orc] agent list failed", error);
-        set({ loaded: true, error: error instanceof Error ? error.message : String(error) });
+        if (gen === loadGen) set({ loaded: true, error: error instanceof Error ? error.message : String(error) });
       });
     }, REFRESH_MS);
   };
@@ -121,6 +128,7 @@ export function createStore(paseo: PluginPaseoApi): OrcStore {
       return () => listeners.delete(listener);
     },
     ensureTimelines(agents) {
+      if (disposed) return;
       for (const { id, version } of agents) {
         const last = requested.get(id);
         if (last?.version === version || pending.has(id)) continue;

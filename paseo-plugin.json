@@ -1,6 +1,6 @@
 {
   "id": "hs-orc",
-  "name": "hs-orc 지휘 관계",
+  "name": "hs-orc",
   "description": "에이전트 오른쪽 패널에 오케스트레이터, 하위 세션, 서브에이전트, workflow의 지휘 관계를 트리로 보여줍니다",
   "media": [],
   "requirements": {

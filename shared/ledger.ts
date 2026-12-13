@@ -65,19 +65,27 @@ export interface LedgerMatchTarget {
 }
 
 /**
- * Maps ledger rows to tree nodes. An id match wins; a row with no id match falls
- * back to a node whose description equals the row's step, since orchestrate
- * passes the step as the Agent call description.
+ * Maps ledger rows to tree nodes. Id matches are made first for every row; only
+ * then do rows with no id match fall back to a node whose description equals the
+ * step (orchestrate passes the step as the Agent call description). One pass would
+ * let an earlier row's text match take a node that a later row names by id, as
+ * when a retried step's dead first worker shares the step text with the live one.
  */
 export function matchLedger(ledger: Ledger, targets: readonly LedgerMatchTarget[]): Map<string, LedgerRow> {
   const result = new Map<string, LedgerRow>();
   const used = new Set<string>();
-  for (const row of ledger.rows) {
-    const byId = row.workerId ? targets.find((t) => !used.has(t.nodeId) && t.ids.includes(row.workerId!)) : undefined;
-    const target = byId ?? targets.find((t) => !used.has(t.nodeId) && t.description !== null && t.description.trim() === row.step);
-    if (!target) continue;
+  const matched = new Set<LedgerRow>();
+  const take = (row: LedgerRow, target: LedgerMatchTarget | undefined) => {
+    if (!target) return;
     used.add(target.nodeId);
+    matched.add(row);
     result.set(target.nodeId, row);
+  };
+  for (const row of ledger.rows) {
+    if (row.workerId) take(row, targets.find((t) => !used.has(t.nodeId) && t.ids.includes(row.workerId!)));
+  }
+  for (const row of ledger.rows) {
+    if (!matched.has(row)) take(row, targets.find((t) => !used.has(t.nodeId) && t.description !== null && t.description.trim() === row.step));
   }
   return result;
 }

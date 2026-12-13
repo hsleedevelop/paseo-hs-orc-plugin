@@ -15,6 +15,8 @@ export function togglePanel(layout: PluginWorkspaceLayout, agentId: string) {
   const tab = state.tabs.find((candidate) => candidate.panelId.endsWith(`/${PANEL_ID}`) && candidate.params.agentId === agentId);
   // On desktop the Explorer is a pane while shown; `explorer.visible` covers the phone overlay.
   const shown = explorer !== undefined || state.explorer.visible;
-  if (shown && tab && explorer?.activeTabId === tab.id) layout.explorer.hide();
+  // A phone shows the Explorer as an overlay with no explorer pane; its tab is then the focused one.
+  const showing = explorer ? explorer.activeTabId === tab?.id : state.explorer.visible && state.focusedTabId === tab?.id;
+  if (shown && tab && showing) layout.explorer.hide();
   else showPanel(layout, agentId);
 }

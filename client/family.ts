@@ -1,5 +1,5 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { extrasRpc } from "../shared/rpc.ts";
 import type { RpcOutput } from "@getpaseo/plugin";
@@ -13,15 +13,34 @@ const EMPTY: StoreSnapshot = { loaded: false, error: null, agents: [], live: {},
 /** Q4/A: workflow and ledger files are re-read this often while anything in the family runs. */
 const EXTRAS_LIVE_MS = 5000;
 
+const swapListeners = new Set<() => void>();
+
 export function setStore(store: OrcStore | null) {
   current = store;
+  for (const listener of swapListeners) listener();
 }
 
+// Module-level so useSyncExternalStore sees the same function every render and
+// does not resubscribe each tick; it also follows a store swapped by setStore.
+function subscribeStore(listener: () => void): () => void {
+  swapListeners.add(listener);
+  let off = current?.subscribe(listener) ?? (() => {});
+  const swap = () => {
+    off();
+    off = current?.subscribe(listener) ?? (() => {});
+  };
+  swapListeners.add(swap);
+  return () => {
+    off();
+    swapListeners.delete(listener);
+    swapListeners.delete(swap);
+  };
+}
+
+const readStore = () => current?.getSnapshot() ?? EMPTY;
+
 function useStore(): StoreSnapshot {
-  return useSyncExternalStore(
-    (listener) => current?.subscribe(listener) ?? (() => {}),
-    () => current?.getSnapshot() ?? EMPTY,
-  );
+  return useSyncExternalStore(subscribeStore, readStore);
 }
 
 /** Ticks every `intervalMs` while `active`, for elapsed times. */
@@ -29,6 +48,7 @@ export function useNow(active: boolean, intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
+    setNow(Date.now()); // The last tick may be minutes old when this turns active.
     const id = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(id);
   }, [active, intervalMs]);
@@ -92,6 +112,9 @@ export function useFamily(agentId: string, withExtras: boolean): FamilyView {
   const extras = useQuery({
     queryKey: ["hs-orc", "extras", extrasInput],
     queryFn: () => callExtras(extrasInput),
+    // A new child changes the key; keep the last result meanwhile so workflow and
+    // session-file nodes do not blink out for one fetch.
+    placeholderData: keepPreviousData,
     enabled: withExtras && extrasInput.sessions.length + extrasInput.ledgerRoots.length > 0,
     // A background Workflow leaves its agent idle between notifications, so a live run keeps polling too.
     refetchInterval: (query) => (anyRunningRef.current || workflowsRunning(query.state.data?.workflows) ? EXTRAS_LIVE_MS : false),

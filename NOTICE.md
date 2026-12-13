@@ -1,6 +1,6 @@
 # Third-party notices
 
-`shared/subagents.ts` is adapted from gyuha/paseo-agent-team (https://github.com/gyuha/paseo-agent-team), `shared/subagents.ts` at commit fd9a305.
+`shared/subagents.ts` and the graph layout and connector animation in `client/graph.tsx` (`Dashes`, the travelling packet) are adapted from gyuha/paseo-agent-team (https://github.com/gyuha/paseo-agent-team), `shared/subagents.ts` and `client/AgentDashboard.tsx` at commit fd9a305.
 
 MIT License
 

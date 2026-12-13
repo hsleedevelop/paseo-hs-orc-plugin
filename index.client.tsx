@@ -19,19 +19,19 @@ export default function contribute(client: PluginClientContext) {
     return (
       <ComposerPill
         icon="Network"
-        label={running ? `${running} 실행 중` : "지휘 관계"}
-        title="지휘 관계 패널 열기/닫기"
+        label={running ? `hs-orc · ${running} 실행 중` : "hs-orc"}
+        title="hs-orc 패널 열기/닫기"
         onPress={() => togglePanel(client.workspaceLayout(workspaceId), agentId)}
       />
     );
   }
 
   const removers = [
-    client.addAgentPanel({ id: PANEL_ID, title: "지휘 관계", icon: "Network", locations: ["explorer", "workspace"], minWidth: 300, Component: FamilyPanel }),
-    client.addComposerPillItem({ id: "family-pill", title: "지휘 관계", Component: FamilyPill }),
+    client.addAgentPanel({ id: PANEL_ID, title: "hs-orc", icon: "Network", locations: ["explorer", "workspace"], minWidth: 300, Component: FamilyPanel }),
+    client.addComposerPillItem({ id: "family-pill", title: "hs-orc", Component: FamilyPill }),
     client.addCommandCenterItem({
       id: "open-family",
-      title: "지휘 관계 패널 열기",
+      title: "hs-orc 패널 열기",
       icon: "Network",
       context: "agent",
       onSelect({ workspaceLayout, agent }) {

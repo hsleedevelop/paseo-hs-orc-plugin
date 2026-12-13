@@ -6,8 +6,6 @@ import type { WorkflowRun, WorkflowState } from "./workflows.ts";
 export const PARENT_LABEL = "paseo.parent-agent-id";
 /** Q17: a running node with no activity for this long is flagged. Matches orchestrate's fallback check. */
 export const STALE_MS = 30 * 60 * 1000;
-/** Q11: more finished siblings than this fold into "+N 완료". */
-export const MAX_DONE_SHOWN = 5;
 
 /** The part of a Paseo agent snapshot the tree needs. */
 export interface OrcAgent {
@@ -15,6 +13,10 @@ export interface OrcAgent {
   title: string | null;
   provider: string;
   model: string | null;
+  /** Permission mode, like "auto". */
+  mode: string | null;
+  /** Thinking option, like "medium". */
+  effort: string | null;
   status: string;
   workspaceId: string | null;
   cwd: string;
@@ -43,6 +45,8 @@ export interface OrcNode {
   caption: string | null;
   provider: string | null;
   model: string | null;
+  mode: string | null;
+  effort: string | null;
   state: NodeState;
   /** Creation time, used to order siblings (ms). */
   sortAt: number | null;
@@ -121,6 +125,8 @@ function agentNode(agent: OrcAgent, focusId: string, parentWorkspace: string | n
     caption: [agent.labels.role, agent.provider].filter(Boolean).join(" · ") || null,
     provider: agent.provider,
     model: agent.model,
+    mode: agent.mode,
+    effort: agent.effort,
     state,
     sortAt: ms(agent.createdAt),
     startedAt: live ? (turnStart ?? updated) : ms(agent.createdAt),
@@ -153,6 +159,8 @@ function subagentNode(sub: ProviderSubagent, parent: OrcAgent, aliases: Readonly
     caption: sub.title,
     provider: parent.provider,
     model: null,
+    mode: null,
+    effort: null,
     state,
     sortAt: created,
     startedAt: created,
@@ -188,6 +196,8 @@ function workflowNode(run: WorkflowRun, parent: OrcAgent): OrcNode {
       caption: agent.phase,
       provider: parent.provider,
       model: agent.model,
+      mode: null,
+      effort: null,
       state: wfState(agent.state),
       sortAt: agent.startedAt,
       startedAt: agent.startedAt,
@@ -214,6 +224,8 @@ function workflowNode(run: WorkflowRun, parent: OrcAgent): OrcNode {
     caption: "workflow",
     provider: null,
     model: null,
+    mode: null,
+    effort: null,
     state: wfState(run.state),
     sortAt: run.startTime,
     startedAt: run.startTime,
@@ -234,15 +246,14 @@ function workflowNode(run: WorkflowRun, parent: OrcAgent): OrcNode {
   };
 }
 
-const isActive = (node: OrcNode) => node.state === "running" || node.state === "question" || node.state === "error";
 const byCreation = (a: OrcNode, b: OrcNode) => (a.sortAt ?? 0) - (b.sortAt ?? 0);
 
-/** Active children stay; finished ones fold when there are more than MAX_DONE_SHOWN (Q11). */
+/**
+ * Children in creation order. Finished children are no longer folded away
+ * (Q11 changed 2026-12-13): the panel collapses whole subtrees per parent instead.
+ */
 function arrange(children: OrcNode[]): Pick<OrcNode, "children" | "folded"> {
-  const sorted = [...children].sort(byCreation);
-  const finished = sorted.filter((node) => !isActive(node));
-  if (finished.length <= MAX_DONE_SHOWN) return { children: sorted, folded: [] };
-  return { children: sorted.filter(isActive), folded: finished };
+  return { children: [...children].sort(byCreation), folded: [] };
 }
 
 export interface FamilyInput {
@@ -273,14 +284,29 @@ export function buildFamily(input: FamilyInput): OrcNode | null {
   const build = (agent: OrcAgent, parentWorkspace: string | null | undefined): OrcNode => {
     visited.add(agent.id);
     const node = agentNode(agent, focusId, parentWorkspace);
-    const subs = subsByParent.get(agent.id) ?? [];
+    // Paseo also reports a running Workflow call as a provider sub-agent titled
+    // "Workflow"; the workflow node already shows it, with its agents.
+    const runs = input.workflows?.[agent.id] ?? [];
+    const subs = (subsByParent.get(agent.id) ?? []).filter((sub) => !(runs.length && sub.title === "Workflow"));
     const subNodes = new Map(subs.map((sub) => [sub.id, subagentNode(sub, agent, input.subagentIds ?? {})]));
     // Nested provider sub-agents hang under their parent sub-agent.
     const topSubs: OrcNode[] = [];
+    const parentIdOf = new Map(subs.map((sub) => [sub.id, sub.parentSubagentId]));
+    // A sub-agent whose parent chain loops back to itself (bad provider data) goes
+    // to the top level; nesting it would leave the whole loop unreachable.
+    const inCycle = (id: string) => {
+      const seen = new Set<string>();
+      for (let at = parentIdOf.get(id); at && parentIdOf.has(at); at = parentIdOf.get(at)) {
+        if (at === id) return true;
+        if (seen.has(at)) return false;
+        seen.add(at);
+      }
+      return false;
+    };
     for (const sub of subs) {
       const own = subNodes.get(sub.id)!;
       const parentSub = sub.parentSubagentId ? subNodes.get(sub.parentSubagentId) : undefined;
-      if (parentSub && parentSub !== own) parentSub.children.push(own);
+      if (parentSub && parentSub !== own && !inCycle(sub.id)) parentSub.children.push(own);
       else topSubs.push(own);
     }
     for (const sub of subNodes.values()) Object.assign(sub, arrange(sub.children));
