@@ -75,4 +75,4 @@ Design notes and decisions are in [SPEC.md](SPEC.md) (Korean).
 
 ## License
 
-No license file yet. `shared/subagents.ts` and parts of `client/graph.tsx` are adapted from [gyuha/paseo-agent-team](https://github.com/gyuha/paseo-agent-team) under MIT; see [NOTICE.md](NOTICE.md).
+[MIT](LICENSE). `shared/subagents.ts` and parts of `client/graph.tsx` are adapted from [gyuha/paseo-agent-team](https://github.com/gyuha/paseo-agent-team), also MIT; see [NOTICE.md](NOTICE.md).
